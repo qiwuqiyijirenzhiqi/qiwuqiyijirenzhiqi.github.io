@@ -1,0 +1,122 @@
+---
+layout: post
+title: "收藏夹JS脚本-强制在新页面打开链接"
+date: 2026-12-31
+categories: [技术]
+---
+
+···javascript
+// ==UserScript==
+// @name         强制新窗口打开 (带翻页豁免)
+// @namespace    http://tampermonkey.net/
+// @version      1.0
+// @description  在指定网站自动将所有普通链接在新窗口打开，并智能豁免翻页按钮。
+// @author       You
+// @match        *://*.guancha.cn/*
+// @match        *://*.bing.com/*
+// @match        *://*.baidu.com/*
+// @run-at       document-end
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    // 【核心】启发式分页过滤器：判断一个链接是否为翻页按钮
+    function isPagination(el) {
+        var href = el.href || '';
+        var text = (el.textContent || '').trim();
+        var classes = (el.className || ' ') + (el.id || ' ') + (el.getAttribute('rel') || ' ');
+        
+        // 1. 匹配常见分页 URL 参数
+        if (/[?&](page|p|pn|first|offset|start|pg|pageNum)=\d+/i.test(href)) return true;
+        
+        // 2. 匹配常见翻页文本 (中英文及符号)
+        if (/^(下一页|上一页|首页|末页|Next|Previous|First|Last|»|«|>|<|\.\.\.)$/i.test(text)) return true;
+        
+        // 3. 匹配常见的分页 Class/ID/Rel (包含 Bing 特有的 sb_pag)
+        if (/pagination|pager|page-item|page-link|next|prev|previous|sb_pag/gi.test(classes)) return true;
+        
+        // 4. 向上查找 3 层父节点，检查是否处于分页容器内
+        var parent = el.parentElement;
+        for (var i = 0; i < 3 && parent; i++) {
+            var pClasses = (parent.className || ' ') + (parent.id || ' ');
+            if (/pagination|pager|page-nav|sb_pag/gi.test(pClasses)) return true;
+            parent = parent.parentElement;
+        }
+        
+        return false;
+    }
+
+    // 处理 DOM 的辅助函数 (排除翻页链接)
+    function patchLinks(root) {
+        if (root.tagName === 'A' && root.href && !isPagination(root)) {
+            root.target = '_blank';
+            root.rel = 'noopener noreferrer';
+        }
+        var links = root.querySelectorAll ? root.querySelectorAll('a[href]') : [];
+        for (var i = 0; i < links.length; i++) {
+            if (!isPagination(links[i])) {
+                links[i].target = '_blank';
+                links[i].rel = 'noopener noreferrer';
+            }
+        }
+    }
+    
+    // 初始化处理当前页面
+    if (document.body) patchLinks(document.body);
+
+    // 监听动态节点 (应对无限滚动、Ajax 加载)
+    var observer = new MutationObserver(function(mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+            var added = mutations[i].addedNodes;
+            for (var j = 0; j < added.length; j++) {
+                var node = added[j];
+                if (node.nodeType === 1) {
+                    if (node.tagName === 'A' && node.href && !isPagination(node)) {
+                        node.target = '_blank';
+                        node.rel = 'noopener noreferrer';
+                    }
+                    var childLinks = node.querySelectorAll ? node.querySelectorAll('a[href]') : [];
+                    for (var k = 0; k < childLinks.length; k++) {
+                        if (!isPagination(childLinks[k])) {
+                            childLinks[k].target = '_blank';
+                            childLinks[k].rel = 'noopener noreferrer';
+                        }
+                    }
+                }
+            }
+        }
+    });
+    if (document.body) observer.observe(document.body, { childList: true, subtree: true });
+
+    // 点击事件拦截 (排除翻页链接，对抗前端框架劫持)
+    document.addEventListener('click', function(e) {
+        var el = e.target;
+        while (el && el !== document) {
+            if (el.tagName === 'A' && el.href) {
+                if (isPagination(el)) return; // 翻页链接直接放行
+                
+                var h = el.href;
+                if (h.indexOf('javascript:') === 0 || h.indexOf('mailto:') === 0 || h.indexOf('tel:') === 0) return;
+                
+                el.target = '_blank';
+                el.rel = 'noopener noreferrer';
+                e.stopImmediatePropagation(); // 熔断框架的拦截代码
+                break;
+            }
+            el = el.parentNode;
+        }
+    }, true); // true = 捕获阶段，优先级最高
+    
+    // 视觉反馈：提示脚本已自动激活 (2秒后消失)
+    var tip = document.createElement('div');
+    tip.textContent = '🔗 已自动启用：新窗口打开 (翻页豁免)';
+    tip.style.cssText = 'position:fixed;top:15px;left:50%;transform:translateX(-50%);background:rgba(0,120,215,0.85);color:#fff;padding:8px 16px;border-radius:20px;font-size:13px;z-index:2147483647;pointer-events:none;transition:opacity 1s;';
+    document.body.appendChild(tip);
+    setTimeout(function() {
+        tip.style.opacity = '0';
+        setTimeout(function() { if(tip.parentNode) tip.parentNode.removeChild(tip); }, 1000);
+    }, 2000);
+})();
+```
+
